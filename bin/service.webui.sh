@@ -2,6 +2,7 @@
 
 DIR=$( cd "$( dirname "$0" )" && cd .. && pwd )
 
+$DIR/bin/wait-for-configure.sh
 
 if [[ -f /var/snap/platform/current/CI_TEST ]]; then
   export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt

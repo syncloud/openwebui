@@ -222,7 +222,7 @@ func (i *Installer) UpdateConfigs() error {
 		return err
 	}
 
-	oidcSecret, err := i.platformClient.RegisterOIDCClient(App, "/oauth/oidc/callback", false, "client_secret_basic")
+	oidcSecret, err := i.platformClient.RegisterOIDCClient(App, []string{"/oauth/oidc/callback"}, false, "client_secret_basic")
 	if err != nil {
 		return err
 	}

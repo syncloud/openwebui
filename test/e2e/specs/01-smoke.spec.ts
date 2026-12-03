@@ -1,0 +1,51 @@
+import { test, expect } from '../fixtures'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { adminUser, signIn, openUserMenu, openAdminPanel, adminPanelItem } from '../helpers/openwebui'
+import { createUser } from '../helpers/users'
+import { shoot } from '../helpers/screenshot'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+
+const REGULAR_USER = 'regularuser'
+const REGULAR_PASSWORD = 'Repr0duce!Bug-2026-Strong'
+
+test.describe.configure({ mode: 'serial' })
+
+test('admin signs in, uploads an epub and opens the admin panel', async ({ page }) => {
+  const admin = adminUser()
+
+  await test.step('sign in', async () => {
+    await signIn(page, admin.user, admin.password)
+    await shoot(page, 'admin-home')
+  })
+
+  await test.step('upload epub', async () => {
+    await page.locator('input[type="file"]').first().setInputFiles(join(__dirname, '..', 'data', 'test.epub'))
+    await expect(page.getByText('test.epub', { exact: true }).first()).toBeVisible()
+    await expect(page.locator('.spinner_ajPY').filter({ visible: true })).toHaveCount(0)
+    await expect(page.locator('[data-type="error"]')).toHaveCount(0)
+    await expect(page.locator('[data-type="warning"]')).toHaveCount(0)
+    await shoot(page, 'admin-epub-uploaded')
+  })
+
+  await test.step('admin panel', async () => {
+    await openAdminPanel(page)
+    await shoot(page, 'admin-panel')
+  })
+})
+
+test('regular user signs in without admin rights', async ({ browser }) => {
+  createUser(REGULAR_USER, REGULAR_PASSWORD)
+  const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  const page = await context.newPage()
+  try {
+    await signIn(page, REGULAR_USER, REGULAR_PASSWORD)
+    await shoot(page, 'regular-user-home')
+    await openUserMenu(page)
+    await expect(adminPanelItem(page)).toHaveCount(0)
+    await shoot(page, 'regular-user-menu')
+  } finally {
+    await context.close()
+  }
+})
