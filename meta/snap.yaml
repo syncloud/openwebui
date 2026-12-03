@@ -1,23 +1,27 @@
+name: openwebui
+summary: Open WebUI
+description: AI platform designed to operate entirely offline
+grade: stable
+
 apps:
   webui:
     user: openwebui
     command: bin/service.webui.sh
     daemon: simple
-    plugs:
-    - network
-    - network-bind
     restart-condition: always
+    start-timeout: 600s
     restart-delay: 10s
 
   ollama:
     user: openwebui
     command: bin/service.ollama.sh
     daemon: simple
-    plugs:
-    - network
-    - network-bind
     restart-condition: always
+    start-timeout: 600s
     restart-delay: 10s
+
+  cli:
+    command: bin/cli
 
   storage-change:
     command: bin/cli storage-change
@@ -33,15 +37,3 @@ apps:
 
   restore-post-start:
     command: bin/cli restore-post-start
-
-confinement: strict
-description: AI platform designed to operate entirely offline
-grade: stable
-name: openwebui
-summary: Open WebUI
-
-
-
-
-
-

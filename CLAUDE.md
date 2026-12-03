@@ -65,11 +65,11 @@ curl -s "http://ci.syncloud.org:8081/files/openwebui/{build}-{arch}/"
 
 **For integration test failures, fetch `journalctl.log` directly from the artifact server — do not add stdout dumps to the test teardown.** The teardown already captures the journal and `scp_from_device`s it into the artifact dir; the drone-scp `artifact` step then uploads the whole directory to `ci.syncloud.org:8081`. Only when port 8081 is itself down (rare; the artifact step will be in `failure`) do you need an alternative.
 
-Each distro dir contains `app/`, `platform/`, and for upgrade/UI tests also `desktop/`, `refresh.journalctl.log`, `video.mkv`:
+Each distro dir contains `app/` and `platform/`; the upgrade tests add `refresh.journalctl.log` / `upgrade-prev.journalctl.log`. Playwright (amd64 only) writes `screenshots/` and `log/ui.journalctl.log` at the top level:
 ```
 curl -s "http://ci.syncloud.org:8081/files/openwebui/{build}-{arch}/{distro}/"
 curl -s "http://ci.syncloud.org:8081/files/openwebui/{build}-{arch}/{distro}/app/"
-curl -s "http://ci.syncloud.org:8081/files/openwebui/{build}-{arch}/{distro}/desktop/"
+curl -s "http://ci.syncloud.org:8081/files/openwebui/{build}-amd64/screenshots/"
 ```
 
 Directory structure:
@@ -80,15 +80,15 @@ Directory structure:
       journalctl.log          # full journal from integration test teardown
       ps.log, netstat.log     # process/network state at teardown
     platform/                 # platform logs
-    desktop/                  # UI test artifacts (amd64 only) — Playwright report/test-results
-    mobile/                   # UI test artifacts for mobile project
     refresh.journalctl.log    # full journal from upgrade test (pre/post-refresh)
+  screenshots/                # Playwright screenshots, failed-<spec>-line-<n>.png on failure
+  log/ui.journalctl.log       # device journal captured by the Playwright teardown
 ```
 
 Download a file directly:
 ```
 curl -O "http://ci.syncloud.org:8081/files/openwebui/282-amd64/buster/app/journalctl.log"
-curl -O "http://ci.syncloud.org:8081/files/openwebui/282-amd64/bookworm/desktop/journalctl.log"
+curl -O "http://ci.syncloud.org:8081/files/openwebui/282-amd64/log/ui.journalctl.log"
 ```
 
 # Running Drone builds locally
@@ -103,18 +103,19 @@ Generate `.drone.yml` from jsonnet (run from project root):
 Run a specific pipeline with selected steps (e.g. amd64 up to `test bookworm`):
 ```
 ../drone-cli/drone exec --pipeline amd64 --trusted \
-  --include version \
   --include ollama \
-  --include "ollama test" \
+  --include "ollama test bookworm" \
   --include openwebui \
-  --include "openwebui test" \
+  --include "openwebui test bookworm" \
   --include cli \
+  --include "cli test bookworm" \
   --include package \
   --include "test bookworm" \
   .drone.yml
 ```
 
 Notes:
+- every step is a committed script, so a single step also runs without drone, e.g. `docker run --rm -v $PWD:/drone/src -w /drone/src golang:1.25 ./cli/build.sh`
 - `--trusted` is required for privileged/volume steps
 - `--include` selects only listed steps (in pipeline order); omit to run all steps
 - `drone jsonnet --stdout --stream` sends stderr to stderr (proto warnings are harmless)
