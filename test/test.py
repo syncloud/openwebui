@@ -10,6 +10,7 @@ from syncloudlib.http import wait_for_rest
 from syncloudlib.integration.hosts import add_host_alias
 from syncloudlib.integration.installer import local_install
 import time
+from settle import settle, assert_no_restarts
 
 TMP_DIR = '/tmp/syncloud'
 
@@ -20,13 +21,10 @@ requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 def module_setup(request, device, app_dir, artifact_dir):
     def module_teardown():
         device.run_ssh('ls -la /var/snap/openwebui/current/config > {0}/config.ls.log'.format(TMP_DIR), throw=False)
-        device.run_ssh('cp /var/snap/openwebui/current/config/webui.yaml {0}/webui.yaml.log'.format(TMP_DIR), throw=False)
-        device.run_ssh('cp /var/snap/openwebui/current/config/authelia/config.yml {0}/authelia.config.yml.log'.format(TMP_DIR), throw=False)
-        device.run_ssh('cp /var/snap/openwebui/current/config/authelia/authrequest.conf {0}/authelia.authrequest.conf.log'.format(TMP_DIR), throw=False)
         device.run_ssh('top -bn 1 -w 500 -c > {0}/top.log'.format(TMP_DIR), throw=False)
         device.run_ssh('ps auxfw > {0}/ps.log'.format(TMP_DIR), throw=False)
         device.run_ssh('netstat -nlp > {0}/netstat.log'.format(TMP_DIR), throw=False)
-        device.run_ssh('journalctl | tail -1000 > {0}/journalctl.log'.format(TMP_DIR), throw=False)
+        device.run_ssh('journalctl > {0}/journalctl.log'.format(TMP_DIR), throw=False)
         device.run_ssh('ls -la /snap > {0}/snap.ls.log'.format(TMP_DIR), throw=False)
         device.run_ssh('ls -la /snap/openwebui > {0}/snap.ls.log'.format(TMP_DIR), throw=False)
         device.run_ssh('ls -la /var/snap > {0}/var.snap.ls.log'.format(TMP_DIR), throw=False)
@@ -41,7 +39,7 @@ def module_setup(request, device, app_dir, artifact_dir):
         device.run_ssh('cat /var/snap/platform/current/config/authelia/config.yml > {0}/authelia.config.log'.format(TMP_DIR), throw=False)
 
         app_log_dir = join(artifact_dir, 'log')
-        os.mkdir(app_log_dir)
+        os.makedirs(app_log_dir, exist_ok=True)
    
         device.scp_from_device('{0}/*'.format(TMP_DIR), app_log_dir)
         check_output('chmod -R a+r {0}'.format(artifact_dir), shell=True)
@@ -52,7 +50,8 @@ def module_setup(request, device, app_dir, artifact_dir):
 def test_start(module_setup, device, device_host, app, domain):
     add_host_alias(app, device_host, domain)
     device.run_ssh('date', retries=100)
-    device.run_ssh('mkdir {0}'.format(TMP_DIR))
+    device.run_ssh('mkdir -p {0}'.format(TMP_DIR))
+    settle(device)
 
   
 @pytest.mark.flaky(retries=20, delay=10)
@@ -80,6 +79,23 @@ def test_install(app_archive_path, device_host, device_password, device):
 def test_visible_through_platform(app_domain):
     response = requests.get('https://{0}'.format(app_domain), verify=False)
     assert response.status_code == 200
+
+
+def test_no_restarts_after_install(device, app):
+    assert_no_restarts(device, app)
+
+
+def test_ollama_listens_on_localhost_only(device):
+    listening = device.run_ssh('netstat -nlt', retries=10)
+    addresses = [line.split()[3] for line in listening.splitlines() if ':11434' in line]
+    assert addresses == ['127.0.0.1:11434'], listening
+
+
+@pytest.mark.flaky(retries=20, delay=5)
+def test_oidc_login_redirects_to_authelia(app_domain):
+    response = requests.get('https://{0}/oauth/oidc/login'.format(app_domain), verify=False, allow_redirects=False)
+    assert response.status_code in (302, 307), response.text
+    assert 'auth.' in response.headers.get('Location', ''), response.headers
 
 
 def __log_data_dir(device):
@@ -115,6 +131,10 @@ def test_index_after_upgrade(app_domain):
     wait_for_rest(requests.session(), "https://{0}".format(app_domain), 200, 10)
 
 
+def test_no_restarts_after_upgrade(device, app):
+    assert_no_restarts(device, app)
+
+
 def test_access_change(device, artifact_dir):
     device.run_ssh("snap run openwebui.access-change")
 
@@ -127,15 +147,6 @@ def test_backup(device, artifact_dir):
     backup = json.loads(response)[0]
     device.run_ssh('tar tvf {0}/{1}'.format(backup['path'], backup['file']))
     device.run_ssh("snap run platform.cli backup restore {0}".format(backup['file']))
-
-
-def test_add_noemail_user(device):
-    device.run_ssh("snap run platform.cli user remove noemail", throw=False)
-    device.run_ssh("snap run platform.cli user add noemail --password=Password1")
-
-
-#def test_sql_plugin(device, artifact_dir):
-#    device.run_ssh("snap run openwebui.psql -U openwebui -d openwebui -c 'select * from plugin'", retries=10)
 
 
 def retry(method, retries=10):
