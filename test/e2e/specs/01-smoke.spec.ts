@@ -12,6 +12,8 @@ const REGULAR_USER = 'regularuser'
 const REGULAR_PASSWORD = 'Repr0duce!Bug-2026-Strong'
 const RESTORED_USER = 'restoreduser'
 const RESTORED_PASSWORD = 'Rest0red!Account-2026-Strong'
+const NO_EMAIL_USER = 'noemailuser'
+const NO_EMAIL_PASSWORD = 'N0Email!Account-2026-Strong'
 const PYTHON = '/snap/openwebui/current/openwebui/bin/python'
 const DB = '/var/snap/openwebui/current/webui.db'
 
@@ -75,4 +77,18 @@ test('restored account signs in when the identity provider gives it a new id', a
 
   await signInOnce()
   expect(storedSub()).not.toContain('sub restored-from-another-device')
+})
+
+test('user without an email signs in through the email fallback', async ({ browser }) => {
+  createUser(NO_EMAIL_USER, NO_EMAIL_PASSWORD)
+  ssh(`printf 'dn: cn=${NO_EMAIL_USER},ou=users,dc=syncloud,dc=org\\nchangetype: modify\\ndelete: mail\\n' > /tmp/${NO_EMAIL_USER}.ldif && /snap/platform/current/openldap/bin/ldapadd.sh -x -w syncloud -D dc=syncloud,dc=org -f /tmp/${NO_EMAIL_USER}.ldif`)
+  const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  const page = await context.newPage()
+  try {
+    await signIn(page, NO_EMAIL_USER, NO_EMAIL_PASSWORD)
+  } finally {
+    await context.close()
+  }
+  const fallback = ssh(`${PYTHON} -c "import sqlite3; print('fallback', sqlite3.connect('${DB}').execute('select count(*) from user where email like ?', ('oidc@%.local',)).fetchone()[0])"`)
+  expect(fallback).toContain('fallback 1')
 })
